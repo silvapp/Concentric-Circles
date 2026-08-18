@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.exe
+/settings.ini
+/build/
+/dist/

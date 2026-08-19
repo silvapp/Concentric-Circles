@@ -20,12 +20,21 @@ python -m ConcentricCircles
 
 Widok można przesuwać środkowym przyciskiem myszy i skalować rolką. Klawisz `F` dopasowuje cały obszar roboczy.
 
+## Linie podziału materiału
+
+W sekcji **Linie podziału materiału** można dodawać, zmieniać i usuwać:
+
+- linie pionowe określane pozycją `X` w milimetrach,
+- linie poziome określane pozycją `Y` w milimetrach.
+
+Linie podziałowe są pomocniczą warstwą podglądu. Nie są dodawane do eksportowanego pliku SVG ani do presetów wzoru. Ich pozycje są zapisywane w bieżącym stanie programu w `settings.ini`.
+
 ## Presety i ustawienia
 
 - Wybranie presetu z listy natychmiast go stosuje.
 - **Dodaj** zapisuje aktualny wzór. Istniejącą nazwę można nadpisać po potwierdzeniu.
 - Presety można usuwać oraz importować i eksportować jako JSON.
-- Presety nie zmieniają kolorów ani motywu interfejsu.
+- Presety nie zmieniają kolorów, motywu interfejsu ani linii podziałowych.
 - Ustawienia i presety są zapisywane w `settings.ini` obok EXE lub w głównym katalogu projektu.
 
 ## Budowanie EXE

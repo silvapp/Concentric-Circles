@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -233,6 +235,54 @@ class MainWindow(QMainWindow):
         geometry_form.addRow("Ziarno:", self.spin_seed)
         generate_layout.addWidget(geometry_group)
 
+        division_group = QGroupBox("Linie podziału materiału")
+        division_layout = QVBoxLayout(division_group)
+        division_layout.setSpacing(6)
+
+        division_layout.addWidget(QLabel("Pionowe — pozycja X:"))
+        self.list_division_x = QListWidget()
+        self.list_division_x.setMaximumHeight(px(90))
+        self.spin_division_x = self._double_spin(
+            defaults.width_mm * 0.5,
+            0.001,
+            defaults.width_mm - 0.001,
+            " mm",
+            3,
+        )
+        vertical_buttons = QHBoxLayout()
+        self.btn_division_x_add = QPushButton("Dodaj")
+        self.btn_division_x_change = QPushButton("Zmień")
+        self.btn_division_x_delete = QPushButton("Usuń")
+        vertical_buttons.addWidget(self.btn_division_x_add)
+        vertical_buttons.addWidget(self.btn_division_x_change)
+        vertical_buttons.addWidget(self.btn_division_x_delete)
+        division_layout.addWidget(self.list_division_x)
+        division_layout.addWidget(self.spin_division_x)
+        division_layout.addLayout(vertical_buttons)
+
+        division_layout.addSpacing(4)
+        division_layout.addWidget(QLabel("Poziome — pozycja Y:"))
+        self.list_division_y = QListWidget()
+        self.list_division_y.setMaximumHeight(px(90))
+        self.spin_division_y = self._double_spin(
+            defaults.height_mm * 0.5,
+            0.001,
+            defaults.height_mm - 0.001,
+            " mm",
+            3,
+        )
+        horizontal_buttons = QHBoxLayout()
+        self.btn_division_y_add = QPushButton("Dodaj")
+        self.btn_division_y_change = QPushButton("Zmień")
+        self.btn_division_y_delete = QPushButton("Usuń")
+        horizontal_buttons.addWidget(self.btn_division_y_add)
+        horizontal_buttons.addWidget(self.btn_division_y_change)
+        horizontal_buttons.addWidget(self.btn_division_y_delete)
+        division_layout.addWidget(self.list_division_y)
+        division_layout.addWidget(self.spin_division_y)
+        division_layout.addLayout(horizontal_buttons)
+        generate_layout.addWidget(division_group)
+
         appearance_group = QGroupBox("Wygląd podglądu")
         appearance_form = QFormLayout(appearance_group)
         self.btn_background_color = QPushButton()
@@ -298,7 +348,7 @@ class MainWindow(QMainWindow):
         left_scroll.setWidget(left_panel)
         splitter.addWidget(left_scroll)
 
-        self.canvas = TextureCanvas(initial_state.design)
+        self.canvas = TextureCanvas(initial_state.design, initial_state.division_lines)
         preview_container = QWidget()
         preview_layout = QGridLayout(preview_container)
         preview_layout.setContentsMargins(0, 0, 0, 0)
@@ -374,6 +424,30 @@ class MainWindow(QMainWindow):
         self.btn_preset_delete.clicked.connect(lambda: actions.on_delete_preset(self))
         self.btn_preset_import.clicked.connect(lambda: actions.on_import_presets(self))
         self.btn_preset_export.clicked.connect(lambda: actions.on_export_presets(self))
+        self.list_division_x.itemSelectionChanged.connect(
+            lambda: self._on_division_selection_changed("vertical")
+        )
+        self.list_division_y.itemSelectionChanged.connect(
+            lambda: self._on_division_selection_changed("horizontal")
+        )
+        self.btn_division_x_add.clicked.connect(
+            lambda: actions.on_add_division_line(self, "vertical")
+        )
+        self.btn_division_x_change.clicked.connect(
+            lambda: actions.on_change_division_line(self, "vertical")
+        )
+        self.btn_division_x_delete.clicked.connect(
+            lambda: actions.on_delete_division_line(self, "vertical")
+        )
+        self.btn_division_y_add.clicked.connect(
+            lambda: actions.on_add_division_line(self, "horizontal")
+        )
+        self.btn_division_y_change.clicked.connect(
+            lambda: actions.on_change_division_line(self, "horizontal")
+        )
+        self.btn_division_y_delete.clicked.connect(
+            lambda: actions.on_delete_division_line(self, "horizontal")
+        )
         self.btn_generate.clicked.connect(lambda: actions.on_generate(self))
         self.btn_save.clicked.connect(lambda: actions.on_save_svg(self))
         self.btn_fit.clicked.connect(self.canvas.fit_view)
@@ -384,7 +458,83 @@ class MainWindow(QMainWindow):
         self.canvas.statusChanged.connect(self.set_status)
         self.btn_reset.clicked.connect(lambda: actions.on_reset(self))
         self.canvas.set_show_objects(initial_state.show_objects)
+        self.refresh_division_controls()
         self.refresh_color_buttons()
+
+    def selected_division_value(self, orientation: str) -> float | None:
+        list_widget = (
+            self.list_division_x if orientation == "vertical" else self.list_division_y
+        )
+        selected = list_widget.selectedItems()
+        if not selected:
+            return None
+        return float(selected[0].data(QtCore.Qt.ItemDataRole.UserRole))
+
+    def _on_division_selection_changed(self, orientation: str) -> None:
+        selected = self.selected_division_value(orientation)
+        if orientation == "vertical":
+            spin = self.spin_division_x
+            change_button = self.btn_division_x_change
+            delete_button = self.btn_division_x_delete
+        else:
+            spin = self.spin_division_y
+            change_button = self.btn_division_y_change
+            delete_button = self.btn_division_y_delete
+        has_selection = selected is not None
+        change_button.setEnabled(has_selection)
+        delete_button.setEnabled(has_selection)
+        if selected is not None:
+            spin.setValue(selected)
+
+    def refresh_division_controls(
+        self,
+        *,
+        vertical_selection: float | None = None,
+        horizontal_selection: float | None = None,
+    ) -> None:
+        previous_vertical = self.selected_division_value("vertical")
+        previous_horizontal = self.selected_division_value("horizontal")
+        if vertical_selection is None:
+            vertical_selection = previous_vertical
+        if horizontal_selection is None:
+            horizontal_selection = previous_horizontal
+
+        settings = self.canvas.design.settings
+        self.spin_division_x.setRange(0.001, settings.width_mm - 0.001)
+        self.spin_division_y.setRange(0.001, settings.height_mm - 0.001)
+
+        def populate(
+            list_widget: QListWidget,
+            values: tuple[float, ...],
+            selected_value: float | None,
+        ) -> None:
+            blocker = QtCore.QSignalBlocker(list_widget)
+            list_widget.clear()
+            selected_item: QListWidgetItem | None = None
+            for value in values:
+                formatted_value = self.locale().toString(value, "f", 3)
+                item = QListWidgetItem(f"{formatted_value} mm")
+                item.setData(QtCore.Qt.ItemDataRole.UserRole, value)
+                list_widget.addItem(item)
+                if selected_value is not None and value == selected_value:
+                    selected_item = item
+            if selected_item is not None:
+                selected_item.setSelected(True)
+                list_widget.setCurrentItem(selected_item)
+            del blocker
+
+        populate(
+            self.list_division_x,
+            self.canvas.division_lines.vertical_x_mm,
+            vertical_selection,
+        )
+        populate(
+            self.list_division_y,
+            self.canvas.division_lines.horizontal_y_mm,
+            horizontal_selection,
+        )
+        self._on_division_selection_changed("vertical")
+        self._on_division_selection_changed("horizontal")
 
     def path_count(self) -> int:
         return len(self.canvas.background_lines) + sum(
@@ -426,6 +576,7 @@ class MainWindow(QMainWindow):
     def _current_persisted_state(self) -> PersistedState:
         return PersistedState(
             design=self.canvas.design,
+            division_lines=self.canvas.division_lines,
             theme=str(self.combo_theme.currentData()),
             show_objects=self.cb_show_objects.isChecked(),
         )
@@ -477,6 +628,8 @@ class MainWindow(QMainWindow):
         self.background_color = settings.background_color
         self.path_color = settings.path_color
         self.canvas.set_design(defaults.design)
+        self.canvas.set_division_lines(defaults.division_lines)
+        self.refresh_division_controls()
         self.canvas.set_show_objects(defaults.show_objects)
         self.canvas.fit_view()
         self.apply_selected_theme()

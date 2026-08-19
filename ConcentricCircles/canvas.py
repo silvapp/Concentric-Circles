@@ -14,7 +14,7 @@ from .geometry import (
     build_background_lines,
     build_geometry,
 )
-from .model import ConcentricObject, TextureDesign
+from .model import ConcentricObject, DivisionLines, TextureDesign
 
 
 MIN_ZOOM = 0.25
@@ -25,9 +25,18 @@ class TextureCanvas(QWidget):
     designChanged = QtCore.Signal(object)
     statusChanged = QtCore.Signal(str)
 
-    def __init__(self, design: TextureDesign, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        design: TextureDesign,
+        division_lines: DivisionLines = DivisionLines(),
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._design = design
+        self._division_lines = division_lines.validated(
+            design.settings.width_mm,
+            design.settings.height_mm,
+        )
         self._background_lines: tuple[VerticalSegment, ...] = build_background_lines(design)
         self._geometry: tuple[ObjectGeometry, ...] = build_geometry(design)
         self._selected_id: int | None = None
@@ -53,6 +62,10 @@ class TextureCanvas(QWidget):
     def background_lines(self) -> tuple[VerticalSegment, ...]:
         return self._background_lines
 
+    @property
+    def division_lines(self) -> DivisionLines:
+        return self._division_lines
+
     def set_design(self, design: TextureDesign, *, emit: bool = False) -> None:
         self._design = design
         self._background_lines = build_background_lines(design)
@@ -67,6 +80,13 @@ class TextureCanvas(QWidget):
 
     def set_show_objects(self, visible: bool) -> None:
         self._show_objects = bool(visible)
+        self.update()
+
+    def set_division_lines(self, division_lines: DivisionLines) -> None:
+        self._division_lines = division_lines.validated(
+            self._design.settings.width_mm,
+            self._design.settings.height_mm,
+        )
         self.update()
 
     def fit_view(self) -> None:
@@ -301,6 +321,23 @@ class TextureCanvas(QWidget):
                 painter.setPen(QtGui.QPen(QtGui.QColor("#0E281A"), 1.0))
                 painter.drawLine(point.x() - 3.0, point.y(), point.x() + 3.0, point.y())
                 painter.drawLine(point.x(), point.y() - 3.0, point.x(), point.y() + 3.0)
+
+        painter.save()
+        painter.setClipRect(canvas_rect)
+        division_pen = QtGui.QPen(QtGui.QColor("#111111"), 2.0)
+        division_pen.setCosmetic(True)
+        division_pen.setCapStyle(QtCore.Qt.PenCapStyle.FlatCap)
+        painter.setPen(division_pen)
+        division_path = QtGui.QPainterPath()
+        settings = self._design.settings
+        for x in self._division_lines.vertical_x_mm:
+            division_path.moveTo(self.world_to_screen((x, 0.0)))
+            division_path.lineTo(self.world_to_screen((x, settings.height_mm)))
+        for y in self._division_lines.horizontal_y_mm:
+            division_path.moveTo(self.world_to_screen((0.0, y)))
+            division_path.lineTo(self.world_to_screen((settings.width_mm, y)))
+        painter.drawPath(division_path)
+        painter.restore()
         painter.end()
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:  # type: ignore[override]

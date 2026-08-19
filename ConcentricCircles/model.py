@@ -71,6 +71,52 @@ class ConcentricObject:
 
 
 @dataclass(frozen=True, slots=True)
+class DivisionLines:
+    """Preview-only material division lines, expressed in millimeters."""
+
+    vertical_x_mm: tuple[float, ...] = ()
+    horizontal_y_mm: tuple[float, ...] = ()
+
+    def validated(self, width_mm: float, height_mm: float) -> "DivisionLines":
+        def validate_axis(
+            values: tuple[float, ...],
+            maximum: float,
+            axis_name: str,
+        ) -> tuple[float, ...]:
+            normalized: list[float] = []
+            for value in values:
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise TypeError(f"Pozycja {axis_name} musi być liczbą.")
+                number = round(float(value), 3)
+                if not math.isfinite(number) or not 0.0 < number < maximum:
+                    raise ValueError(
+                        f"Pozycja {axis_name} musi znajdować się wewnątrz materiału."
+                    )
+                normalized.append(number)
+            normalized.sort()
+            if len(set(normalized)) != len(normalized):
+                raise ValueError(
+                    f"Pozycje {axis_name} linii podziałowych muszą być unikatowe."
+                )
+            return tuple(normalized)
+
+        return DivisionLines(
+            vertical_x_mm=validate_axis(self.vertical_x_mm, width_mm, "X"),
+            horizontal_y_mm=validate_axis(self.horizontal_y_mm, height_mm, "Y"),
+        )
+
+    def pruned(self, width_mm: float, height_mm: float) -> "DivisionLines":
+        return DivisionLines(
+            vertical_x_mm=tuple(
+                value for value in self.vertical_x_mm if 0.0 < value < width_mm
+            ),
+            horizontal_y_mm=tuple(
+                value for value in self.horizontal_y_mm if 0.0 < value < height_mm
+            ),
+        ).validated(width_mm, height_mm)
+
+
+@dataclass(frozen=True, slots=True)
 class TextureDesign:
     """Complete current design shown by the editor."""
 

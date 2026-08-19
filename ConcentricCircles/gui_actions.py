@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from PySide6 import QtCore, QtGui
 from PySide6.QtWidgets import QColorDialog, QFileDialog, QInputDialog, QMessageBox
 
-from .model import TextureDesign, TextureSettings
+from .model import DivisionLines, TextureDesign, TextureSettings
 from .presets import PatternPreset, export_presets, import_presets, save_presets
 from .svg_export import save_svg
 
@@ -56,6 +56,117 @@ def _randomize_seed(window: "MainWindow") -> None:
         window.spin_seed.setValue(seed)
     finally:
         window.spin_seed.blockSignals(signals_were_blocked)
+
+
+def _division_values(window: "MainWindow", orientation: str) -> tuple[float, ...]:
+    lines = window.canvas.division_lines
+    return (
+        lines.vertical_x_mm
+        if orientation == "vertical"
+        else lines.horizontal_y_mm
+    )
+
+
+def _division_value_from_spin(window: "MainWindow", orientation: str) -> float:
+    spin = (
+        window.spin_division_x
+        if orientation == "vertical"
+        else window.spin_division_y
+    )
+    return round(spin.value(), 3)
+
+
+def _replace_division_axis(
+    window: "MainWindow",
+    orientation: str,
+    values: tuple[float, ...],
+) -> DivisionLines:
+    current = window.canvas.division_lines
+    lines = (
+        DivisionLines(values, current.horizontal_y_mm)
+        if orientation == "vertical"
+        else DivisionLines(current.vertical_x_mm, values)
+    )
+    settings = window.canvas.design.settings
+    return lines.validated(settings.width_mm, settings.height_mm)
+
+
+def _apply_division_lines(
+    window: "MainWindow",
+    orientation: str,
+    values: tuple[float, ...],
+    selected_value: float | None,
+    status: str,
+) -> None:
+    lines = _replace_division_axis(window, orientation, values)
+    window.canvas.set_division_lines(lines)
+    if orientation == "vertical":
+        window.refresh_division_controls(vertical_selection=selected_value)
+    else:
+        window.refresh_division_controls(horizontal_selection=selected_value)
+    window.schedule_persist()
+    window.set_status(status)
+
+
+def on_add_division_line(window: "MainWindow", orientation: str) -> None:
+    value = _division_value_from_spin(window, orientation)
+    values = _division_values(window, orientation)
+    axis = "X" if orientation == "vertical" else "Y"
+    if value in values:
+        window.set_status(
+            f"Linia podziałowa w pozycji {axis} = {value:.3f} mm już istnieje.",
+            error=True,
+        )
+        return
+    _apply_division_lines(
+        window,
+        orientation,
+        values + (value,),
+        value,
+        f"Dodano linię podziałową: {axis} = {value:.3f} mm.",
+    )
+
+
+def on_change_division_line(window: "MainWindow", orientation: str) -> None:
+    selected = window.selected_division_value(orientation)
+    if selected is None:
+        window.set_status("Najpierw wybierz linię podziałową do zmiany.", error=True)
+        return
+    value = _division_value_from_spin(window, orientation)
+    values = _division_values(window, orientation)
+    axis = "X" if orientation == "vertical" else "Y"
+    if value != selected and value in values:
+        window.set_status(
+            f"Linia podziałowa w pozycji {axis} = {value:.3f} mm już istnieje.",
+            error=True,
+        )
+        return
+    updated = tuple(value if item == selected else item for item in values)
+    _apply_division_lines(
+        window,
+        orientation,
+        updated,
+        value,
+        f"Zmieniono linię podziałową na {axis} = {value:.3f} mm.",
+    )
+
+
+def on_delete_division_line(window: "MainWindow", orientation: str) -> None:
+    selected = window.selected_division_value(orientation)
+    if selected is None:
+        window.set_status("Najpierw wybierz linię podziałową do usunięcia.", error=True)
+        return
+    values = tuple(
+        value for value in _division_values(window, orientation) if value != selected
+    )
+    axis = "X" if orientation == "vertical" else "Y"
+    _apply_division_lines(
+        window,
+        orientation,
+        values,
+        None,
+        f"Usunięto linię podziałową: {axis} = {selected:.3f} mm.",
+    )
 
 
 def _preset_name_match(window: "MainWindow", name: str) -> str | None:
@@ -104,9 +215,26 @@ def on_settings_changed(window: "MainWindow") -> None:
             settings,
             scale_objects=dimensions_changed,
         )
+        old_lines = window.canvas.division_lines
+        division_lines = old_lines.pruned(settings.width_mm, settings.height_mm)
+        removed_lines = (
+            len(old_lines.vertical_x_mm)
+            + len(old_lines.horizontal_y_mm)
+            - len(division_lines.vertical_x_mm)
+            - len(division_lines.horizontal_y_mm)
+        )
         window.canvas.set_design(design)
+        window.canvas.set_division_lines(division_lines)
+        window.refresh_division_controls()
         window.schedule_persist()
-        window.set_status(f"Gotowe — widoczne ścieżki: {window.path_count()}.")
+        suffix = (
+            f" Usunięto linie podziałowe poza materiałem: {removed_lines}."
+            if removed_lines
+            else ""
+        )
+        window.set_status(
+            f"Gotowe — widoczne ścieżki: {window.path_count()}.{suffix}"
+        )
     except ValueError as exc:
         window.set_status(str(exc), error=True)
 
@@ -222,12 +350,30 @@ def on_apply_preset(window: "MainWindow") -> None:
     window.spin_seed.setValue(texture_settings.seed)
     del blockers
 
+    old_lines = window.canvas.division_lines
+    division_lines = old_lines.pruned(
+        texture_settings.width_mm,
+        texture_settings.height_mm,
+    )
+    removed_lines = (
+        len(old_lines.vertical_x_mm)
+        + len(old_lines.horizontal_y_mm)
+        - len(division_lines.vertical_x_mm)
+        - len(division_lines.horizontal_y_mm)
+    )
     window.canvas.set_design(design)
+    window.canvas.set_division_lines(division_lines)
+    window.refresh_division_controls()
     window.canvas.fit_view()
     window._selected_preset_name = name
     window.schedule_persist()
     window.refresh_preset_controls(name)
-    window.set_status(f"Zastosowano wzór „{name}”.")
+    suffix = (
+        f" Usunięto linie podziałowe poza materiałem: {removed_lines}."
+        if removed_lines
+        else ""
+    )
+    window.set_status(f"Zastosowano wzór „{name}”.{suffix}")
 
 
 def on_add_preset(window: "MainWindow") -> None:

@@ -1,5 +1,5 @@
 """Concentric-circle texture generator for SVG paths."""
 
-from .model import ConcentricObject, TextureDesign, TextureSettings
+from .model import ConcentricObject, DivisionLines, TextureDesign, TextureSettings
 
-__all__ = ["ConcentricObject", "TextureDesign", "TextureSettings"]
+__all__ = ["ConcentricObject", "DivisionLines", "TextureDesign", "TextureSettings"]

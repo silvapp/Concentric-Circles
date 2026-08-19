@@ -9,7 +9,7 @@ import math
 from PySide6 import QtGui
 from PySide6.QtCore import QSettings
 
-from .model import ConcentricObject, TextureDesign, TextureSettings
+from .model import ConcentricObject, DivisionLines, TextureDesign, TextureSettings
 
 
 STATE_KEY = "editor/state"
@@ -20,6 +20,7 @@ MAX_ESTIMATED_PATHS = 200_000
 @dataclass(frozen=True, slots=True)
 class PersistedState:
     design: TextureDesign
+    division_lines: DivisionLines = DivisionLines()
     theme: str = "system"
     show_objects: bool = True
 
@@ -33,6 +34,10 @@ def save_state(settings: QSettings, state: PersistedState) -> None:
         "design": {
             "settings": encode_texture_settings(state.design.settings),
             "objects": [encode_concentric_object(item) for item in state.design.objects],
+        },
+        "division_lines": {
+            "vertical_x_mm": list(state.division_lines.vertical_x_mm),
+            "horizontal_y_mm": list(state.division_lines.horizontal_y_mm),
         },
         "theme": state.theme,
         "show_objects": state.show_objects,
@@ -68,7 +73,10 @@ def clear_state(settings: QSettings) -> None:
 
 
 def _decode_state(payload: object) -> PersistedState:
-    root = _exact_dict(payload, {"design", "theme", "show_objects"})
+    root = _exact_dict(
+        payload,
+        {"design", "division_lines", "theme", "show_objects"},
+    )
     design_data = _exact_dict(root["design"], {"settings", "objects"})
     texture_settings = decode_texture_settings(design_data["settings"])
 
@@ -81,13 +89,29 @@ def _decode_state(payload: object) -> PersistedState:
     if len({item.id for item in objects}) != len(objects):
         raise ValueError("Identyfikatory obiektów muszą być unikatowe.")
 
+    division_data = _exact_dict(
+        root["division_lines"],
+        {"vertical_x_mm", "horizontal_y_mm"},
+    )
+    vertical_x_mm = _number_list(division_data["vertical_x_mm"])
+    horizontal_y_mm = _number_list(division_data["horizontal_y_mm"])
+    division_lines = DivisionLines(vertical_x_mm, horizontal_y_mm).validated(
+        texture_settings.width_mm,
+        texture_settings.height_mm,
+    )
+
     theme = root["theme"]
     show_objects = root["show_objects"]
     if not isinstance(theme, str) or theme not in THEMES:
         raise ValueError("Nieznany motyw.")
     if type(show_objects) is not bool:
         raise TypeError("Widoczność obiektów musi być wartością logiczną.")
-    return PersistedState(TextureDesign(texture_settings, objects), theme, show_objects)
+    return PersistedState(
+        design=TextureDesign(texture_settings, objects),
+        division_lines=division_lines,
+        theme=theme,
+        show_objects=show_objects,
+    )
 
 
 def encode_texture_settings(settings: TextureSettings) -> dict[str, object]:
@@ -192,6 +216,12 @@ def _number(value: object) -> float:
     if not math.isfinite(result):
         raise ValueError("Oczekiwano liczby skończonej.")
     return result
+
+
+def _number_list(value: object) -> tuple[float, ...]:
+    if not isinstance(value, list):
+        raise TypeError("Oczekiwano listy liczb.")
+    return tuple(_number(item) for item in value)
 
 
 def _color(value: object) -> str:
